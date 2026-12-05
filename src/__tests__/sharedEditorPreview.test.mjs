@@ -20,3 +20,10 @@ test('portrait and native-authored or protected landscape content keep existing 
     { ...video, effects: [{ kind: 'watermark' }] },
   ]) assert.throws(() => validateSharedEditorPreview({ ...props, clips: [clip] }), { code: 'NATIVE_RENDER_UNSUPPORTED_FORMAT' });
 });
+test('ordinary square and smaller portrait imports retain their own canvas and native measurements remain restricted', () => {
+  for (const [width, height] of [[1080, 1080], [720, 1280], [1080, 1350]]) {
+    assert.doesNotThrow(() => validateSharedEditorPreview({ ...props, width, height }));
+    assert.throws(() => validateSharedEditorPreview({ ...props, width, height, clips: [{ ...caption, attributes: { text_profile: 'organic-v2' } }] }), { code: 'NATIVE_RENDER_UNSUPPORTED_FORMAT' });
+  }
+  for (const width of [0, -1, 1.5, Infinity, NaN]) assert.throws(() => validateSharedEditorPreview({ ...props, width }));
+});
