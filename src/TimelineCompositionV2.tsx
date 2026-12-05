@@ -1459,7 +1459,7 @@ function UgcText({ clip }: { clip: RenderClip }) {
   </div>;
 }
 
-function ClipRenderer({ clip, mix, proofCutawayWindows, voiceWindows }: { clip: RenderClip; mix?: RenderProps['mix']; proofCutawayWindows: SceneWindow[]; voiceWindows: VoiceWindow[] }) {
+function ClipRenderer({ clip, mix, proofCutawayWindows, voiceWindows, sharedPreview }: { clip: RenderClip; mix?: RenderProps['mix']; proofCutawayWindows: SceneWindow[]; voiceWindows: VoiceWindow[]; sharedPreview?: boolean }) {
   const { fps, width, height } = useVideoConfig();
   const frame = useCurrentFrame();
   const localeConfig = useContext(LocaleConfigContext);
@@ -1704,6 +1704,7 @@ function ClipRenderer({ clip, mix, proofCutawayWindows, voiceWindows }: { clip: 
     </div>
   ) : isVideo ? (
     <OffthreadVideo
+      pauseWhenBuffering={sharedPreview || undefined}
       src={clip.url}
       volume={(localFrame) => audioVolumeAt(clip, mix, localFrame / fps * 1000, voiceWindows)}
       startFrom={msToStartFrame(clip.inMs ?? 0, fps)}
@@ -1830,6 +1831,45 @@ function clampHeadlineTitleToHook(clips: RenderClip[]): RenderClip[] {
   return changed ? out : clips;
 }
 
+// Only join plain, frame-contiguous views of the same source. Keyframed edits,
+// independent mix settings and protected layers must keep their clip-local clock.
+function previewVideoSettings(clip: RenderClip): string | null {
+  if (clip.trackKind !== 'video' || clip.assetKind !== 'video' || !clip.url ||
+      clip.effects?.length || clip.keyframes?.length) return null;
+  const { label: _label, ...attributes } = clip.attributes ?? {};
+  if (attributes.native_style !== undefined || attributes.branded_graphic_v1 !== undefined ||
+      Number(attributes.speed ?? 1) !== 1) return null;
+  return JSON.stringify([clip.url, clip.zIndex, clip.volume, clip.transforms, attributes]);
+}
+
+function continuousPreviewCut(first: RenderClip, next: RenderClip, fps: number): boolean {
+  const firstIn = first.inMs ?? 0;
+  const nextIn = next.inMs ?? 0;
+  const frames = msToDurationFrames(first.durationMs, fps);
+  // Rounding trims or durations separately can change the last frame at a cut.
+  const extendsAt = (start: number, end: number) => start + first.durationMs === end &&
+    msToStartFrame(start, fps) + frames === msToStartFrame(end, fps);
+  return extendsAt(first.startMs, next.startMs) && extendsAt(firstIn, nextIn) &&
+    (first.outMs == null || first.outMs >= nextIn) &&
+    msToDurationFrames(first.durationMs + next.durationMs, fps) === frames + msToDurationFrames(next.durationMs, fps);
+}
+
+function joinPreviewVideoCuts(clips: RenderClip[], fps: number): RenderClip[] {
+  const result: RenderClip[] = [];
+  let previousSettings: string | null = null;
+  for (const clip of clips) {
+    const settings = previewVideoSettings(clip);
+    const previous = result[result.length - 1];
+    if (previous && settings !== null && settings === previousSettings && continuousPreviewCut(previous, clip, fps)) {
+      result[result.length - 1] = { ...previous, durationMs: previous.durationMs + clip.durationMs, outMs: clip.outMs };
+    } else {
+      result.push(clip);
+    }
+    previousSettings = settings;
+  }
+  return result;
+}
+
 export function TimelineCompositionV2(props: RenderProps) {
   useMemo(() => assertNativeMetaSafeZone(props), [props]);
   return <TimelineLayers {...props} />;
@@ -1837,10 +1877,10 @@ export function TimelineCompositionV2(props: RenderProps) {
 
 export function SharedEditorPreviewComposition(props: RenderProps) {
   useMemo(() => validateSharedEditorPreview(props), [props]);
-  return <TimelineLayers {...props} />;
+  return <TimelineLayers {...props} sharedPreview />;
 }
 
-function TimelineLayers(props: RenderProps) {
+function TimelineLayers(props: RenderProps & { sharedPreview?: boolean }) {
   const { fps } = useVideoConfig();
   // Resolve the run's locale ONCE; absent/unknown ⇒ ko (byte-identical). The
   // resolved config flows to caption/title renderers via LocaleConfigContext.
@@ -1872,6 +1912,7 @@ function TimelineLayers(props: RenderProps) {
       seenAudio.add(key);
       return true;
     });
+  const mediaClips = props.sharedPreview ? joinPreviewVideoCuts(sorted, fps) : sorted;
   // Voice time windows for audio ducking (ED-09).
   const voiceWindows = speechWindows(sorted, props.mix);
   for (const clip of props.clips) if(clip.attributes?.branded_graphic_v1!==undefined) validateBrandedGraphic(clip.attributes.branded_graphic_v1,{clip,clips:props.clips,width:props.width,height:props.height,fps});
@@ -1893,12 +1934,14 @@ function TimelineLayers(props: RenderProps) {
   return (
     <LocaleConfigContext.Provider value={localeConfig}>
       <AbsoluteFill style={{ background: FALLBACK_BG }}>
-        {sorted.map((clip) => {
+        {mediaClips.map((clip) => {
           const from = msToStartFrame(clip.startMs, fps);
           const duration = msToDurationFrames(clip.durationMs, fps);
+          const premount = props.sharedPreview && clip.assetKind === 'video' && from > 0
+            ? Math.min(Math.round(fps), duration) : undefined;
           return (
-            <Sequence key={clip.id} from={Math.max(0, from)} durationInFrames={duration}>
-              <ClipRenderer clip={clip} mix={props.mix} proofCutawayWindows={proofCutawayWindows} voiceWindows={voiceWindows} />
+            <Sequence key={clip.id} from={Math.max(0, from)} durationInFrames={duration} premountFor={premount}>
+              <ClipRenderer clip={clip} mix={props.mix} proofCutawayWindows={proofCutawayWindows} voiceWindows={voiceWindows} sharedPreview={props.sharedPreview} />
               {clip.attributes?.branded_graphic_v1!==undefined && <BrandedGraphicLayer value={clip.attributes.branded_graphic_v1 as BrandedGraphic} ownerStartMs={clip.startMs}/>}
             </Sequence>
           );
