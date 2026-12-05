@@ -27,3 +27,8 @@ test('ordinary square and smaller portrait imports retain their own canvas and n
   }
   for (const width of [0, -1, 1.5, Infinity, NaN]) assert.throws(() => validateSharedEditorPreview({ ...props, width }));
 });
+test('standalone image tracks use shared artwork but native overlays remain protected', () => {
+  const image = { trackKind: 'image', assetKind: 'image', url: 'https://example.test/frame.jpg' };
+  assert.doesNotThrow(() => validateSharedEditorPreview({ ...props, clips: [image] }));
+  assert.throws(() => validateSharedEditorPreview({ ...props, clips: [{ ...image, trackKind: 'overlay' }] }), { code: 'NATIVE_RENDER_UNSUPPORTED_FORMAT' });
+});
