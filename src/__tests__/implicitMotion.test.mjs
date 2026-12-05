@@ -24,7 +24,7 @@ function load(file) {
   const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,
     jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText;
   const mockedRequire=(name)=>{
-    if(name==='react')return {...React,useContext:context=>context._currentValue};
+    if(name==='react')return {...React,useContext:context=>context._currentValue,useMemo:compute=>compute()};
     if(name==='remotion')return {...remotion,useCurrentFrame:()=>currentFrame,
       useVideoConfig:()=>({fps:30,...canvas,durationInFrames:75})};
     if(name.startsWith('@remotion/google-fonts/'))return {loadFont:()=>({fontFamily:'Test font'})};
@@ -40,7 +40,7 @@ function load(file) {
     __filename:file,__dirname:path.dirname(file)},{filename:file});
   return module.exports;
 }
-const {clipUnderTest}=load(entry);
+const {clipUnderTest,SharedEditorPreviewComposition,TimelineCompositionV2}=load(entry);
 const base={id:'unanimated-personless-cut',trackKind:'video',assetKind:'image',
   url:'fixture.png',startMs:0,durationMs:2500,transforms:{x:0,y:0,scale:1,rotation:0,opacity:1},
   effects:[],keyframes:[],attributes:{}};
@@ -93,4 +93,48 @@ test('shared titles and captions keep their intended anchors and fit saved canva
       assert.equal(title.props.children.props.style.fontSize,88*scale);
     }
   } finally { canvas={width:1080,height:1920}; }
+});
+
+
+const guideCut=(id,startMs,inMs,extra={})=>({...base,id,startMs,inMs,outMs:inMs+4000,durationMs:4000,
+  assetKind:'video',url:'guide.mp4',zIndex:0,volume:0.7,attributes:{label:'장면 '+id,fit:'contain'},...extra});
+
+function mountedSequences(clips, component=SharedEditorPreviewComposition) {
+  const shell=component({width:1080,height:1920,durationMs:12000,fps:30,clips,mix:{}});
+  const provider=shell.type(shell.props);
+  return provider.props.children.props.children[0];
+}
+
+test('three consecutive four-second source cuts share a video decoder while other tracks retain their timings',()=>{
+  const videos=[guideCut('a',0,1000),guideCut('b',4000,5000),guideCut('c',8000,9000)];
+  const caption={...base,id:'caption',startMs:4000,durationMs:4000,assetKind:undefined,trackKind:'caption',url:undefined,textContent:'안내'};
+  const audio={...base,id:'audio',startMs:3000,durationMs:6000,assetKind:'audio',trackKind:'music',url:'music.mp3'};
+  const sequences=mountedSequences([...videos,caption,audio]);
+  const visual=sequences.filter(s=>s.props.children[0].props.clip.trackKind==='video');
+  assert.equal(visual.length,1);
+  assert.equal(visual[0].props.from,0);
+  assert.equal(visual[0].props.durationInFrames,360);
+  const clip=visual[0].props.children[0].props.clip;
+  assert.equal(clip.inMs,1000);
+  assert.equal(clip.outMs,13000);
+  assert.equal(clip.volume,0.7);
+  assert.equal(clip.attributes.fit,'contain');
+  assert.equal(sequences.find(s=>s.key==='caption').props.from,120);
+  assert.equal(sequences.find(s=>s.key==='audio').props.durationInFrames,180);
+  assert.equal(videos[0].durationMs,4000);
+  assert.equal(mountedSequences(videos,TimelineCompositionV2).length,3);
+});
+
+test('non-contiguous source and timed or altered edits keep separate clocks and predecode before the cut',()=>{
+  for(const change of [{inMs:0},{url:'other.mp4'},{startMs:4300},{volume:0},
+    {transforms:{...base.transforms,scale:1.2}},{effects:[{kind:'fade-out'}]},
+    {keyframes:[{property:'scale',timeMs:0,value:1}]},{attributes:{speed:2}}]) {
+    const next=guideCut('b',4000,4000,change);
+    const sequences=mountedSequences([guideCut('a',0,0),next]);
+    assert.equal(sequences.length,2,JSON.stringify(change));
+    assert.ok(sequences[1].props.premountFor>0 && sequences[1].props.premountFor<=30,'at most one second of lookahead');
+    assert.equal(sequences[1].props.children[0].props.clip,next);
+  }
+  const short=guideCut('short',0,0,{outMs:3000});
+  assert.equal(mountedSequences([short,guideCut('b',4000,4000)]).length,2);
 });
