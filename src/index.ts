@@ -1,4 +1,4 @@
-export { TimelineCompositionV2 } from './TimelineCompositionV2';
+export { SharedEditorPreviewComposition, TimelineCompositionV2 } from './TimelineCompositionV2';
 export * from './types';
 
 // ENG-04: Pure Interpreter
