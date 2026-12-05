@@ -11,6 +11,7 @@ import * as remotion from 'remotion';
 
 const entry=fileURLToPath(new URL('../TimelineCompositionV2.tsx',import.meta.url));
 let currentFrame=0;
+let canvas={width:1080,height:1920};
 const cache=new Map();
 // Execute the actual composition and its local helpers, substituting only the
 // Remotion frame context and network font loading. No rendering logic is copied.
@@ -25,7 +26,7 @@ function load(file) {
   const mockedRequire=(name)=>{
     if(name==='react')return {...React,useContext:context=>context._currentValue};
     if(name==='remotion')return {...remotion,useCurrentFrame:()=>currentFrame,
-      useVideoConfig:()=>({fps:30,width:1080,height:1920,durationInFrames:75})};
+      useVideoConfig:()=>({fps:30,...canvas,durationInFrames:75})};
     if(name.startsWith('@remotion/google-fonts/'))return {loadFont:()=>({fontFamily:'Test font'})};
     if(name==='@remotion/gif')return {Gif:'gif'};
     const local=name.startsWith('.')?path.resolve(path.dirname(file),name):null;
@@ -71,4 +72,25 @@ test('explicit scale keyframes still animate',()=>{
 for(const kind of ['ken-burns','zoom-in','zoom-out'])test('explicit '+kind+' still animates',()=>{
   const clip={...base,effects:[{kind,params:{}}]};
   assert.notEqual(style(clip,0).transform,style(clip,39).transform);
+});
+
+test('shared titles and captions keep their intended anchors and fit saved canvas sizes', () => {
+  currentFrame=22;
+  const textClip=kind=>({...base,trackKind:kind,assetKind:null,url:null,textContent:'연결할 프로젝트를 선택하세요.'});
+  const render=kind=>clipUnderTest({clip:textClip(kind),mix:{},proofCutawayWindows:[],voiceWindows:[]});
+  try {
+    for(const [width,height] of [[1280,720],[1080,1080],[720,1280],[1080,1920]]) {
+      canvas={width,height};
+      const caption=render('caption');
+      const painted=caption.type(caption.props);
+      const box=painted.props.style;
+      assert.ok(box.left>=0 && box.left+box.width<=width && box.top>=0 && box.top+box.height<=height, JSON.stringify({width,height,box}));
+      assert.equal(box.top,970*height/1920);
+      assert.equal(box.width,980*width/1080);
+      const scale=Math.min(width/1080,height/1920);
+      const title=render('title');
+      assert.equal(title.props.style.padding,118*height/1920+'px '+90*width/1080+'px 0 '+90*width/1080+'px');
+      assert.equal(title.props.children.props.style.fontSize,88*scale);
+    }
+  } finally { canvas={width:1080,height:1920}; }
 });
