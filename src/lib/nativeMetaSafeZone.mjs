@@ -33,10 +33,12 @@ export function assertNativeMetaSafeZone(props) {
  return {policyVersion:META_SAFE_ZONE_POLICY.version,geometryChecked:true,finalVideoObserved:false};
 }
 
-// The shared editor also accepts ordinary landscape timelines. Native render
+// The shared editor accepts ordinary timelines in other saved canvas sizes. Native render
 // admission stays on assertNativeMetaSafeZone, including for these same clips.
 export function validateSharedEditorPreview(props) {
- const ordinaryLandscape = props.height > 0 && props.width > props.height && props.clips.every(clip => {
+ const otherCanvas = Number.isSafeInteger(props.width) && props.width > 0 &&
+  Number.isSafeInteger(props.height) && props.height > 0 && (props.width !== 1080 || props.height !== 1920);
+ const ordinarySharedEdit = otherCanvas && props.clips.every(clip => {
   const kind = clip.trackKind ?? clip.track_kind;
   const attributes = clip.attributes ?? {};
   if (attributes.native_style !== undefined || attributes.branded_graphic_v1 !== undefined ||
@@ -46,5 +48,5 @@ export function validateSharedEditorPreview(props) {
   return rendered === 'audio' || (rendered === 'visual' && kind === 'video') ||
    (rendered === 'text' && (kind === 'title' || kind === 'caption'));
  });
- if (!ordinaryLandscape) assertNativeMetaSafeZone(props);
+ if (!ordinarySharedEdit) assertNativeMetaSafeZone(props);
 }
