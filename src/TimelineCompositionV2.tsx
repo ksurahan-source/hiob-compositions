@@ -1842,19 +1842,25 @@ function previewVideoSettings(clip: RenderClip): string | null {
   return JSON.stringify([clip.url, clip.zIndex, clip.volume, clip.transforms, attributes]);
 }
 
+function continuousPreviewCut(first: RenderClip, next: RenderClip, fps: number): boolean {
+  const firstIn = first.inMs ?? 0;
+  const nextIn = next.inMs ?? 0;
+  const frames = msToDurationFrames(first.durationMs, fps);
+  // Rounding trims or durations separately can change the last frame at a cut.
+  const extendsAt = (start: number, end: number) => start + first.durationMs === end &&
+    msToStartFrame(start, fps) + frames === msToStartFrame(end, fps);
+  return extendsAt(first.startMs, next.startMs) && extendsAt(firstIn, nextIn) &&
+    (first.outMs == null || first.outMs >= nextIn) &&
+    msToDurationFrames(first.durationMs + next.durationMs, fps) === frames + msToDurationFrames(next.durationMs, fps);
+}
+
 function joinPreviewVideoCuts(clips: RenderClip[], fps: number): RenderClip[] {
   const result: RenderClip[] = [];
   let previousSettings: string | null = null;
   for (const clip of clips) {
     const settings = previewVideoSettings(clip);
     const previous = result[result.length - 1];
-    if (settings !== null && previous && settings === previousSettings &&
-        previous.startMs + previous.durationMs === clip.startMs &&
-        (previous.inMs ?? 0) + previous.durationMs === (clip.inMs ?? 0) &&
-        (previous.outMs == null || previous.outMs >= (clip.inMs ?? 0)) &&
-        msToStartFrame(previous.startMs, fps) + msToDurationFrames(previous.durationMs, fps) === msToStartFrame(clip.startMs, fps) &&
-        msToStartFrame(previous.inMs ?? 0, fps) + msToDurationFrames(previous.durationMs, fps) === msToStartFrame(clip.inMs ?? 0, fps) &&
-        msToDurationFrames(previous.durationMs + clip.durationMs, fps) === msToDurationFrames(previous.durationMs, fps) + msToDurationFrames(clip.durationMs, fps)) {
+    if (previous && settings !== null && settings === previousSettings && continuousPreviewCut(previous, clip, fps)) {
       result[result.length - 1] = { ...previous, durationMs: previous.durationMs + clip.durationMs, outMs: clip.outMs };
     } else {
       result.push(clip);

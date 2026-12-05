@@ -137,4 +137,7 @@ test('non-contiguous source and timed or altered edits keep separate clocks and 
   }
   const short=guideCut('short',0,0,{outMs:3000});
   assert.equal(mountedSequences([short,guideCut('b',4000,4000)]).length,2);
+  // Each separate 50ms window lasts two frames at 30fps; a single 100ms window lasts only three.
+  const shortCuts=[guideCut('a',0,0,{durationMs:50,outMs:50}),guideCut('b',50,50,{durationMs:50,outMs:100})];
+  assert.equal(mountedSequences(shortCuts).length,2);
 });
