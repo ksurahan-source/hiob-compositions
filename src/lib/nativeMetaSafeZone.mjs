@@ -45,7 +45,7 @@ export function validateSharedEditorPreview(props) {
       attributes.text_style !== undefined || attributes.text_profile !== undefined || attributes.organic_text_v1 !== undefined ||
       clip.effects?.some(effect => effect.kind === 'watermark' && effect.disabled !== true)) return false;
   const rendered = nativeClipRenderKind(clip);
-  return rendered === 'audio' || (rendered === 'visual' && kind === 'video') ||
+  return rendered === 'audio' || (rendered === 'visual' && (kind === 'video' || (kind === 'image' && clip.assetKind === 'image'))) ||
    (rendered === 'text' && (kind === 'title' || kind === 'caption'));
  });
  if (!ordinarySharedEdit) assertNativeMetaSafeZone(props);
