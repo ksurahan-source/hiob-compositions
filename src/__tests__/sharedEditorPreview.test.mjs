@@ -9,14 +9,16 @@ test('ordinary landscape video and captions open in the shared editor while nati
   assert.doesNotThrow(() => validateSharedEditorPreview(props));
   assert.throws(() => assertNativeMetaSafeZone(props), { code: 'NATIVE_RENDER_UNSUPPORTED_FORMAT' });
 });
-test('portrait and native-authored or protected landscape content keep existing validation', () => {
-  assert.throws(() => validateSharedEditorPreview({ ...props, width: 1080, height: 1920 }), { code: 'ORGANIC_TEXT_MEASUREMENT_REQUIRED' });
+test('plain imported portrait media previews while native or marked content keeps its strict validation', () => {
+  assert.doesNotThrow(() => validateSharedEditorPreview({ ...props, width: 1080, height: 1920 }));
+  assert.throws(() => assertNativeMetaSafeZone({ ...props, width: 1080, height: 1920 }), { code: 'ORGANIC_TEXT_MEASUREMENT_REQUIRED' });
   for (const clip of [
     { ...caption, attributes: { text_profile: 'organic-v2' } },
     { ...caption, attributes: { text_style: { layoutVersion: 'organic-v1' } } },
     { ...video, attributes: { native_style: {} } },
     { ...video, attributes: { branded_graphic_v1: {} } },
     { ...video, trackKind: 'overlay' },
+    { ...video, effects: [{ kind: 'slow-zoom', contract: 'native-shot-effects-v1' }] },
     { ...video, effects: [{ kind: 'watermark' }] },
   ]) assert.throws(() => validateSharedEditorPreview({ ...props, clips: [clip] }), { code: 'NATIVE_RENDER_UNSUPPORTED_FORMAT' });
 });
