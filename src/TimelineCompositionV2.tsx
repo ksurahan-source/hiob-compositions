@@ -41,7 +41,7 @@ import { EASING_FN } from './lib/easing';
 import { audioVolumeAt, speechWindows, type VoiceWindow } from './lib/audioMix';
 import { UGC_TEXT_PROFILE, ugcTextLayout, ugcTextMotion } from './lib/ugcText';
 import { ORGANIC_TEXT_PROFILE, isOrganicTextProfile, organicTextMotion, organicEmphasisState, assertOrganicTextLayout, validateOrganicTextLayout, verifyOrganicTextMetrics } from './lib/organicText.mjs';
-import {assertNativeMetaSafeZone,nativeClipRenderKind} from './lib/nativeMetaSafeZone.mjs';
+import {assertNativeMetaSafeZone,nativeClipRenderKind,validateSharedEditorPreview} from './lib/nativeMetaSafeZone.mjs';
 import { nativeShotEffectActive, validateNativeShotEffect, NATIVE_SHOT_EFFECTS_CONTRACT } from './lib/nativeShotEffects.mjs';
 import {validateNativeStyle, type NativeStyle} from './lib/nativeStyle.mjs';
 import {NativeStyleLayer} from './NativeStyleLayer';
@@ -916,7 +916,7 @@ function CaptionDecoLayer({ deco, color }: { deco: CaptionDeco; color: string })
 }
 
 function DynamicCaption({ clip, transformStyle, sceneType }: { clip: RenderClip; transformStyle: React.CSSProperties; sceneType: SceneType }) {
-  const { fps } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
   const frame = useCurrentFrame();
   const localeConfig = useContext(LocaleConfigContext);
   const durationInFrames = msToDurationFrames(clip.durationMs, fps);
@@ -991,7 +991,7 @@ function DynamicCaption({ clip, transformStyle, sceneType }: { clip: RenderClip;
     fontFamily: captionFontFor(localeConfig),
     color: paramString(captionStyleEffect?.params?.color, '#fff'),
     background: paramString(captionStyleEffect?.params?.background, 'transparent'),
-    fontSize: resolvedFontSize,
+    fontSize: resolvedFontSize * Math.min(width / 1080, height / 1920),
     fontWeight: paramNumber(captionStyleEffect?.params?.fontWeight, Number(baseTextStyle.fontWeight)),
     transform: `scale(${popScale})`,
     border: stickerEffect && stickerVariant === 'border' ? `3px solid ${stickerColor}` : baseTextStyle.border,
@@ -1041,11 +1041,14 @@ function DynamicCaption({ clip, transformStyle, sceneType }: { clip: RenderClip;
 
   // TMPL-6DO: read 六道 position preset from clip attributes.
   const captionPosition = typeof captionAttrs.caption_position === 'string' ? captionAttrs.caption_position : undefined;
+  const box = captionContainerForScene(sceneType, captionPosition);
 
   return (
     <AbsoluteFill style={{
       ...transformStyle,
-      ...captionContainerForScene(sceneType, captionPosition),
+      ...box,
+      left: Number(box.left) * width / 1080, width: Number(box.width) * width / 1080,
+      top: Number(box.top) * height / 1920, height: Number(box.height) * height / 1920,
       // EDIT-2.2: blend entrance opacity multiplicatively and append entrance transform.
       // When typeEntrance = {opacity:1, transform:''} (speaker-dialogue / fully revealed)
       // neither branch fires → style is byte-identical to the previous render path.
@@ -1457,7 +1460,7 @@ function UgcText({ clip }: { clip: RenderClip }) {
 }
 
 function ClipRenderer({ clip, mix, proofCutawayWindows, voiceWindows }: { clip: RenderClip; mix?: RenderProps['mix']; proofCutawayWindows: SceneWindow[]; voiceWindows: VoiceWindow[] }) {
-  const { fps } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
   const frame = useCurrentFrame();
   const localeConfig = useContext(LocaleConfigContext);
   const scene_type = resolveSceneType(clip);
@@ -1523,9 +1526,11 @@ function ClipRenderer({ clip, mix, proofCutawayWindows, voiceWindows }: { clip: 
     if (inProofCutaway) return null;
     const watermark = effectByKind(clip, 'watermark');
     if (watermark) return <Watermark clip={clip} containerStyle={transformStyle} />;
+    const scale = Math.min(width / 1080, height / 1920);
+    const top = FRAME_ZONE.titleTop * height / 1920, side = FRAME_ZONE.safeX * width / 1080;
     return (
-      <AbsoluteFill style={{ ...titleContainer, ...transformStyle }}>
-        <span style={{ ...titleText, fontFamily: captionFontFor(localeConfig) }}>{clip.textContent ?? ''}</span>
+      <AbsoluteFill style={{ ...titleContainer, padding: `${top}px ${side}px 0 ${side}px`, ...transformStyle }}>
+        <span style={{ ...titleText, fontSize: Number(titleText.fontSize) * scale, maxWidth: Number(titleText.maxWidth) * width / 1080, fontFamily: captionFontFor(localeConfig) }}>{clip.textContent ?? ''}</span>
       </AbsoluteFill>
     );
   }
@@ -1827,6 +1832,15 @@ function clampHeadlineTitleToHook(clips: RenderClip[]): RenderClip[] {
 
 export function TimelineCompositionV2(props: RenderProps) {
   useMemo(() => assertNativeMetaSafeZone(props), [props]);
+  return <TimelineLayers {...props} />;
+}
+
+export function SharedEditorPreviewComposition(props: RenderProps) {
+  useMemo(() => validateSharedEditorPreview(props), [props]);
+  return <TimelineLayers {...props} />;
+}
+
+function TimelineLayers(props: RenderProps) {
   const { fps } = useVideoConfig();
   // Resolve the run's locale ONCE; absent/unknown ⇒ ko (byte-identical). The
   // resolved config flows to caption/title renderers via LocaleConfigContext.

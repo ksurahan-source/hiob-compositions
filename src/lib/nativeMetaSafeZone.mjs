@@ -1,6 +1,7 @@
 import {META_SAFE_ZONE_POLICY} from './meta-safe-zone.mjs';
 import {validateOrganicTextLayout} from './organicText.mjs';
 import {validateBrandedGraphic} from './brandedGraphic.mjs';
+import {NATIVE_SHOT_EFFECTS_CONTRACT} from './nativeShotEffects.mjs';
 import {validateNativeStyle} from './nativeStyle.mjs';
 export function nativeClipRenderKind(clip) {
  const kind=clip.trackKind??clip.track_kind;
@@ -31,4 +32,22 @@ export function assertNativeMetaSafeZone(props) {
    durationMs:clip.durationMs??clip.duration_ms,fps,clip,protectedRegions:clip.attributes?.organic_text_v1?.protected_regions??[]});
  }
  return {policyVersion:META_SAFE_ZONE_POLICY.version,geometryChecked:true,finalVideoObserved:false};
+}
+
+// The shared editor accepts ordinary timelines in other saved canvas sizes. Native render
+// admission stays on assertNativeMetaSafeZone, including for these same clips.
+export function validateSharedEditorPreview(props) {
+ const validCanvas = Number.isSafeInteger(props.width) && props.width > 0 &&
+  Number.isSafeInteger(props.height) && props.height > 0;
+ const ordinarySharedEdit = validCanvas && props.clips.every(clip => {
+  const kind = clip.trackKind ?? clip.track_kind;
+  const attributes = clip.attributes ?? {};
+  if (attributes.native_style !== undefined || attributes.branded_graphic_v1 !== undefined ||
+      attributes.text_style !== undefined || attributes.text_profile !== undefined || attributes.organic_text_v1 !== undefined ||
+      clip.effects?.some(effect => effect.contract === NATIVE_SHOT_EFFECTS_CONTRACT || (effect.kind === 'watermark' && effect.disabled !== true))) return false;
+  const rendered = nativeClipRenderKind(clip);
+  return rendered === 'audio' || (rendered === 'visual' && (kind === 'video' || (kind === 'image' && clip.assetKind === 'image'))) ||
+   (rendered === 'text' && (kind === 'title' || kind === 'caption'));
+ });
+ if (!ordinarySharedEdit) assertNativeMetaSafeZone(props);
 }
